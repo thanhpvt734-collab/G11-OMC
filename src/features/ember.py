@@ -1,50 +1,51 @@
-"""Trich xuat 2.381 dac trung tinh tu tep Windows PE cho thi nghiem G11.
+"""Trich xuat 2381 dac trung PE tinh, giu logic extractor cua nhom.
+Khong import PyTorch; khong thuc thi PE. Moi mau duoc cach ly trong worker."""
 
-Giu nguyen thu tu cac nhom dac trung, bam toan bo ten section chua diem
-vao va chuan hoa entropy cua cua so ngan theo do dai khoi thuc te.
-
-Vector co cau truc tuong tu EMBER, nhung khong bao dam trung khop gia tri
-voi EMBER JSONL cu. Can dung cung mot phien ban bo trich xuat cho mau goc,
-mau sau packing va tat ca cac tap Train, Dev, Test.
-"""
-
-from pathlib import Path
+import csv
 import hashlib
+import json
 import re
-
+import struct
+import subprocess
+import sys
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import lief
 import numpy as np
 from sklearn.feature_extraction import FeatureHasher
+from .config import (MAX_FILE_BYTES, MAX_SECTIONS, EXTRACTOR_VERSION,
+    KNOWN_FAMILIES, UNSEEN_FAMILIES, ALL_VALID_FAMILIES, FEATURE_GROUP_SLICES, TOTAL_DIM)
+from .utils import fresh_directory, write_manifest, write_csv, write_json
 
-from .static_features import _precheck, MAX_FILE_BYTES
+
+class FeatureExtractionError(ValueError):
+    """Tep PE nam ngoai mien du lieu ho tro hoac khong doc duoc."""
 
 
-EXTRACTOR_VERSION = 'g11-user-ember-v1.0.0'
-
-# Nam ho known duoc gan nhan rieng; hai ho unseen dung chung nhan Unknown = 5.
-KNOWN_FAMILIES = {
-    'Agensla': 0,
-    'Taskun': 1,
-    'Stealerc': 2,
-    'Remcos': 3,
-    'DCRat': 4,
-}
-UNSEEN_FAMILIES = {'Convagent': 5, 'Injuke': 5}
-ALL_VALID_FAMILIES = {**KNOWN_FAMILIES, **UNSEEN_FAMILIES}
-
-# Moi khoang co dang [start, stop): lay start nhung khong lay stop.
-# Thu tu nay phai trung voi thu tu ghep vector trong extract_from_bytes().
-FEATURE_GROUP_SLICES = {
-    'byte_histogram': (0, 256),
-    'byte_entropy_histogram': (256, 512),
-    'strings': (512, 616),
-    'general_file_info': (616, 626),
-    'pe_header': (626, 688),
-    'sections': (688, 943),
-    'imports_exports': (943, 2351),
-    'data_directories': (2351, 2381),
-}
-TOTAL_DIM = 2381
+def _precheck(data: bytes) -> dict:
+    """Kiem tra chu ky, header va vung section truoc khi goi parser LIEF."""
+    if len(data) > MAX_FILE_BYTES:
+        raise FeatureExtractionError("file exceeds max_file_bytes")
+    if len(data) < 64 or data[:2] != b"MZ":
+        raise FeatureExtractionError("missing DOS MZ header")
+    offset = struct.unpack_from("<I", data, 60)[0]
+    if offset < 64 or offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0":
+        raise FeatureExtractionError("invalid PE signature or offset")
+    machine, count, _, _, _, optional_size, flags = struct.unpack_from("<HHIIIHH", data, offset + 4)
+    if not 1 <= count <= MAX_SECTIONS:
+        raise FeatureExtractionError("section count outside extractor bounds")
+    opt = offset + 24
+    if optional_size < 96 or opt + optional_size + count * 40 > len(data):
+        raise FeatureExtractionError("truncated optional header or section table")
+    magic = struct.unpack_from("<H", data, opt)[0]
+    if magic not in (0x10B, 0x20B) or (magic == 0x20B and optional_size < 112):
+        raise FeatureExtractionError("unsupported or truncated optional header")
+    section_table = opt + optional_size
+    for index in range(count):
+        raw_size, raw_offset = struct.unpack_from("<II", data, section_table + index * 40 + 16)
+        if raw_size and raw_offset + raw_size > len(data):
+            raise FeatureExtractionError(f"section {index} raw range extends beyond file")
+    return {"pe_offset": offset, "machine": machine, "section_count": count, "coff_flags": flags, "magic": magic}
 
 
 def schema_id():
@@ -62,9 +63,7 @@ def schema():
             dict(name=n, start=s, stop=e)
             for n, (s, e) in FEATURE_GROUP_SLICES.items()
         ],
-        'source': (
-            'User-provided ember.py, repaired indentation and LIEF API compatibility'
-        ),
+        'source': 'Bo trich xuat cua nhom, dung chung schema trong config.py',
         'numeric_policy': (
             'Extractor NaN, +Inf and -Inf become 0; counts recorded per sample'
         ),
@@ -516,4 +515,75 @@ def process_sample_record(
             'cleaning_counts': extractor.last_cleaning_counts.copy(),
         },
     }
+
+
+# Dieu phoi trich xuat nhieu mau, tach khoi cong thuc dac trung o tren.
+def _extract_one_record(task):
+    """Moi PE co tien trinh parser rieng, voi gioi han thoi gian rieng.
+
+    Thread o runner chi doi ket qua. Parser native chay trong subprocess,
+    nen mau treo/loi khong lam hong cac mau khac.
+    """
+    row, timeout = task
+    try:
+        entrypoint = Path(__file__).resolve().parents[1] / 'main.py'
+        result = subprocess.run(
+            [sys.executable, str(entrypoint), '_extract_worker', row['path']],
+            capture_output=True, text=True, timeout=timeout, check=True,
+        )
+        result = json.loads(result.stdout)
+        meta = result['metadata']
+        if row.get('sha256') and row['sha256'] != meta['sha256']:
+            raise ValueError('SHA256 khong khop manifest')
+        if meta['extractor_id'] != schema_id():
+            raise ValueError('Schema cua worker khong khop runner')
+        vector = np.asarray(result['X'], dtype=np.float32)
+        if vector.shape != (TOTAL_DIM,) or not np.isfinite(vector).all():
+            raise ValueError('Vector sai so chieu hoac khong huu han')
+        return vector, dict(row, sha256=meta['sha256'], extractor_id=schema_id()), meta, None
+    except subprocess.CalledProcessError as exc:
+        error = (exc.stderr or str(exc))[-2000:]
+    except Exception as exc:
+        error = str(exc)
+    return None, None, None, dict(path=row.get('path', ''), error=error)
+
+
+def extract_command(args):
+    """Trich xuat song song co gioi han, nhung giu thu tu manifest de tai lap."""
+    if not 1 <= args.workers <= 32 or args.timeout <= 0:
+        raise ValueError('workers phai tu 1 den 32; timeout phai duong')
+    out = fresh_directory(args.output)
+    if args.pe:
+        rows = [dict(path=str(Path(args.pe).resolve()))]
+    else:
+        with open(args.manifest, newline='', encoding='utf-8-sig') as stream:
+            rows = list(csv.DictReader(stream))
+    if not rows:
+        raise ValueError('Manifest khong co mau de trich xuat')
+    vectors, accepted, metadata, errors = [], [], [], []
+    # map giu thu tu dau vao. Moi worker tra loi rieng, khong tu bo mau that bai.
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        jobs = pool.map(_extract_one_record, ((row, args.timeout) for row in rows))
+        for index, (vector, row, meta, error) in enumerate(jobs, 1):
+            if error is None:
+                vectors.append(vector)
+                accepted.append(row)
+                metadata.append(meta)
+            else:
+                errors.append(error)
+            if index % 50 == 0 or index == len(rows):
+                print(f'Trich xuat {index}/{len(rows)}; thanh cong={len(accepted)}, loi={len(errors)}', flush=True)
+    write_manifest(out / 'manifest.csv', accepted)
+    write_csv(out / 'errors.csv', errors)
+    write_json(out / 'schema.json', schema())
+    write_json(out / 'extraction_metadata.json', metadata)
+    write_json(out / 'extraction_summary.json', dict(
+        requested=len(rows), success=len(accepted), errors=len(errors),
+        workers=args.workers, timeout_seconds=args.timeout, schema_id=schema_id()))
+    if vectors:
+        np.savez_compressed(out / 'features.npz', X=np.stack(vectors),
+            sha256=np.array([r['sha256'] for r in accepted]), schema_id=np.array(schema_id()))
+    if errors:
+        raise SystemExit('Co mau loi; xem errors.csv va xu ly lien ket cap truoc khi fit.')
+
 

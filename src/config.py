@@ -1,7 +1,3 @@
-"""Cau hinh chung: nhan, schema 2381 chieu va tham so mo hinh.
-Chi sua nhan/schema o day; cac module khac cung doc mot nguon."""
-
-
 
 
 KNOWN = ['Agensla', 'Taskun', 'Stealerc', 'Remcos', 'DCRat']
@@ -16,7 +12,7 @@ UNKNOWN = 5
 LABELS = KNOWN + ['Unknown']
 
 
-# [SUA] theo kich ban: k0 = 5 (thang khoang cach, doc lap voi k du doan);
+# k0 = 5 (thang khoang cach, doc lap voi k du doan);
 # k chon trong {1,3,5,7,11,15}; MLP 128-64, dropout 0,2, batch 32, toi da 200 epoch,
 # patience 15 theo macro-F1 Dev-selection; ViM D = 32 tren bieu dien m = 64.
 # Muc tu choi rho (1%, 5%, 10%) va cach A/B/C duoc dat trong pipeline.RHOS/MODES.

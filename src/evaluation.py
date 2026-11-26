@@ -130,7 +130,7 @@ def _core_metrics(rows):
 
 
 def error_breakdown(s):
-    """Tach ba co che loi (kich ban muc 2.4): tu choi / gan sai ho known / chap nhan unseen."""
+    """Tach ba co che loi : tu choi / gan sai ho known / chap nhan unseen."""
     out = {}
     kp = s['KP']
     if kp:
@@ -199,7 +199,6 @@ def cluster_bootstrap_indices(rows, rng):
     """Lay mau lai co hoan lai theo cum original_id, PHAN TANG THEO HO.
 
     Moi phien ban cua mot original_id di cung cum. Trong tung ho lay dung so cum cua ho do.
-    [SUA] ban cu lay lai khong phan tang.
     """
     clusters, family_of = defaultdict(list), {}
     for i, row in enumerate(rows):
@@ -285,7 +284,7 @@ def paired_bootstrap_difference(records_a, records_b, statistic, n_boot=2000, se
     """CI 95% cho chenh lech statistic(B) - statistic(A) giua hai phuong phap tren CUNG mau lay lai.
 
     records_a/records_b phai cung tap mau va cung thu tu (cung metadata Test). Lay lai theo
-    cum original_id, phan tang ho; moi lan lay lai tinh chenh lech truc tiep (kich ban muc 8).
+    cum original_id, phan tang ho; moi lan lay lai tinh chenh lech truc tiep .
     statistic(rows) -> so hoac None.
     """
     if len(records_a) != len(records_b):

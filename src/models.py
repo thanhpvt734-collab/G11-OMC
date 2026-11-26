@@ -47,11 +47,10 @@ def cosine_predict(X, centroids, classes=None):
 
 
 def vote_labels(neighbor_labels, neighbor_distances, n_classes):
-    """Bo phieu k lang gieng theo kich ban muc 5.
+    """Bo phieu k lang gieng .
 
     Moi lang gieng bo mot phieu. Neu hoa phieu: uu tien lop co TONG khoang cach
     cua cac lang gieng bo phieu nho hon; neu van hoa: ma nhan nho hon.
-    [SUA] Ban cu chi dung argmax (ma nhan nho nhat) khi hoa phieu.
     """
     labels = np.asarray(neighbor_labels)
     dist = np.asarray(neighbor_distances, dtype=float)
@@ -185,7 +184,7 @@ except ImportError:
 class _MLP(_ModuleBase):
     """Mang MLP: [Linear-ReLU-Dropout]* roi lop tuyen tinh nam dau ra known.
 
-    [SUA] them dropout (kich ban: 0,2). Dropout tat khi eval nen bieu dien ViM
+    Dropout tat khi eval nen bieu dien ViM
     va logits cua moi phan tap deu tinh o che do eval.
     """
     def __init__(self, input_dim, hidden, n_classes, dropout):
@@ -214,10 +213,7 @@ class MLPViM:
     virtual-class trong methodology, nhung chua la xac suat unseen hieu chuan.
     Dung log-odds de tranh sigmoid bao hoa va giu thu tu so sanh nguong.
 
-    [SUA] Mac dinh theo kich ban muc 5: hidden [128, 64], dropout 0,2, batch 32,
-    toi da 200 epoch, dung som sau 15 epoch khong cai thien macro-F1 tren
-    K-U Dev-selection (hoa macro-F1 thi chon dev loss thap hon), ViM D=32 tren
-    bieu dien m=64. Ban cu: hidden [256,128], d=64, patience 12 theo dev loss.
+   
     """
     def fit(self, X, y, X_dev, y_dev, config=None):
         cfg = dict(hidden=[128, 64], d=32, dropout=0.2, epochs=200, patience=15,

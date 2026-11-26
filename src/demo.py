@@ -98,7 +98,7 @@ def selftest():
     records = [sample('a', 'unpacked', 5), sample('b', 'unpacked', 0),
                sample('a', 'packed', 5), sample('a', 'packed', 5), sample('b', 'packed', 0)]
     assert evaluate_records(records)['paired_rq1_by_packer']['test']['delta_frr'] == 0
-    # [SUA] kiem tra them: cach A/B, bo phieu hoa, AUROC chieu diem
+    # cach A/B, bo phieu hoa, AUROC chieu diem
     from .models import vote_labels
     assert threshold(np.arange(1, 101, dtype=float), .05) == 95
     assert vote_labels([[1, 0]], [[1., 2.]], 5)[0] == 1

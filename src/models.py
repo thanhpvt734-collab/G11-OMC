@@ -1,11 +1,6 @@
-"""Cac mo hinh: B1 Mahalanobis + cosine, B2 MLP-ViM, A0-A4 KNN.
-Dau vao da qua preprocessor; module nay khong chon nguong Unknown."""
-
 import copy
 import random
 import numpy as np
-import torch
-from torch import nn
 from scipy.special import expit, logsumexp
 from sklearn.covariance import LedoitWolf
 from sklearn.metrics import f1_score, pairwise_distances
@@ -51,6 +46,29 @@ def cosine_predict(X, centroids, classes=None):
     return classes[order][np.argmax(scores, axis=1)]
 
 
+def vote_labels(neighbor_labels, neighbor_distances, n_classes):
+    """Bo phieu k lang gieng theo kich ban muc 5.
+
+    Moi lang gieng bo mot phieu. Neu hoa phieu: uu tien lop co TONG khoang cach
+    cua cac lang gieng bo phieu nho hon; neu van hoa: ma nhan nho hon.
+    [SUA] Ban cu chi dung argmax (ma nhan nho nhat) khi hoa phieu.
+    """
+    labels = np.asarray(neighbor_labels)
+    dist = np.asarray(neighbor_distances, dtype=float)
+    out = np.empty(len(labels), dtype=np.int64)
+    for i in range(len(labels)):
+        counts = np.bincount(labels[i], minlength=n_classes)
+        best = counts.max()
+        tied = np.flatnonzero(counts == best)
+        if len(tied) == 1:
+            out[i] = tied[0]
+            continue
+        sums = np.array([dist[i][labels[i] == c].sum() for c in tied])
+        # np.argmin tra phan tu dau tien khi bang nhau; tied da tang dan theo ma nhan.
+        out[i] = tied[int(np.argmin(sums))]
+    return out
+
+
 class MahalanobisCosine:
     """B1: Mahalanobis tren mot phan phoi known chung, cosine de gan ho.
 
@@ -81,8 +99,9 @@ class KNNDetector:
 
     Nhan tung cot nhom g voi sqrt(w_g)/a_g se tao dung khoang cach:
     sqrt(sum_g w_g * (||x_g-xi_g|| / a_g)**2).
-    Moi lang gieng bo mot phieu. Hoa phieu thi chon ma nhan nho nhat;
-    hoa khoang cach thi chon theo thu tu hang trong tap tham chieu.
+    Moi lang gieng bo mot phieu. Hoa phieu: lop co tong khoang cach cac lang
+    gieng bo phieu nho hon, roi ma nhan nho hon (xem vote_labels).
+    Nhom co trong so 0 (nhom bi loai) khong dong gop vao khoang cach.
     """
     def fit(self, X, y, k=5, groups=None, scales=None, weights=None):
         X = _matrix(X)
@@ -101,7 +120,8 @@ class KNNDetector:
             if scales.shape != (len(groups),) or weights.shape != scales.shape:
                 raise ValueError('One scale and weight per group required')
             if not np.isfinite(scales).all() or np.any(scales <= 0):
-                raise ValueError('Group distance scales must be finite and positive')
+                raise ValueError('Group distance scales must be finite and positive '
+                                 '(nhom bi loai: dat scale=1 va weight=0, khong duoc scale 0)')
             if not np.isfinite(weights).all() or np.any(weights < 0) or weights.sum() <= 0:
                 raise ValueError('Weights must be finite, nonnegative, nonzero in total')
             if not np.isclose(weights.sum(), 1.0):
@@ -138,39 +158,72 @@ class KNNDetector:
 
     def score_predict(self, X):
         d, idx = self.kneighbors(X)
-        votes = np.stack([(self.y_[idx] == c).sum(axis=1) for c in self.classes_], axis=1)
         # Diem OOD la trung binh k khoang cach; ho ung vien lay theo bo phieu.
-        return d.mean(axis=1), self.classes_[votes.argmax(axis=1)]
+        # [SUA] quy tac hoa phieu theo kich ban (tong khoang cach, roi ma nhan).
+        local = np.searchsorted(self.classes_, self.y_[idx])
+        return d.mean(axis=1), self.classes_[vote_labels(local, d, len(self.classes_))]
 
 
-class _MLP(nn.Module):
-    """Mang MLP: cac tang an ReLU, sau do lop tuyen tinh nam dau ra known."""
-    def __init__(self, input_dim, hidden, n_classes):
+def _torch():
+    """Nap PyTorch tre; bao loi ro rang neu may thieu torch (khong tu tao ket qua thay the)."""
+    try:
+        import torch
+        from torch import nn
+    except ImportError as exc:  # pragma: no cover - phu thuoc moi truong
+        raise ImportError('MLP-ViM can PyTorch (pip install torch). Khong co cach thay the.') from exc
+    return torch, nn
+
+
+try:
+    import torch
+    from torch import nn
+    _ModuleBase = nn.Module
+except ImportError:
+    _ModuleBase = object
+
+
+class _MLP(_ModuleBase):
+    """Mang MLP: [Linear-ReLU-Dropout]* roi lop tuyen tinh nam dau ra known.
+
+    [SUA] them dropout (kich ban: 0,2). Dropout tat khi eval nen bieu dien ViM
+    va logits cua moi phan tap deu tinh o che do eval.
+    """
+    def __init__(self, input_dim, hidden, n_classes, dropout):
         super().__init__()
-        layers = []
+        torch, nn = _torch()
+        layers, width_in = [], input_dim
         for width in hidden:
-            layers.extend([nn.Linear(input_dim, width), nn.ReLU()])
-            input_dim = width
+            layers.extend([nn.Linear(width_in, width), nn.ReLU(), nn.Dropout(dropout)])
+            width_in = width
         self.features = nn.Sequential(*layers)
-        self.classifier = nn.Linear(input_dim, n_classes)
+        self.classifier = nn.Linear(width_in, n_classes)
 
     def forward(self, x):
         return self.classifier(self.features(x))
+
+
+def _build_mlp(input_dim, hidden, n_classes, dropout):
+    return _MLP(input_dim, hidden, n_classes, dropout)
 
 
 class MLPViM:
     """B2: huan luyen MLP va hoc cac thanh phan ViM chi tu K-U Train.
 
     MLP cho ra bieu dien truoc lop cuoi va logits cua nam ho known.
-    Diem = virtual_logit - logsumexp(logits); sigmoid(diem) bang cong thuc
+    Diem = alpha*residual - logsumexp(logits); sigmoid(diem) bang cong thuc
     virtual-class trong methodology, nhung chua la xac suat unseen hieu chuan.
     Dung log-odds de tranh sigmoid bao hoa va giu thu tu so sanh nguong.
+
+    [SUA] Mac dinh theo kich ban muc 5: hidden [128, 64], dropout 0,2, batch 32,
+    toi da 200 epoch, dung som sau 15 epoch khong cai thien macro-F1 tren
+    K-U Dev-selection (hoa macro-F1 thi chon dev loss thap hon), ViM D=32 tren
+    bieu dien m=64. Ban cu: hidden [256,128], d=64, patience 12 theo dev loss.
     """
     def fit(self, X, y, X_dev, y_dev, config=None):
-        cfg = dict(hidden=[256, 128], d=64, epochs=100, patience=12,
-                   batch_size=64, lr=1e-3, weight_decay=1e-4, seed=42,
-                   device='cpu')
+        cfg = dict(hidden=[128, 64], d=32, dropout=0.2, epochs=200, patience=15,
+                   batch_size=32, lr=1e-3, weight_decay=1e-4, seed=42, device='cpu')
         cfg.update(config or {})
+        torch, nn = _torch()
         X, X_dev = _matrix(X), _matrix(X_dev)
         y = _labels(y, len(X)); y_dev = np.asarray(y_dev)
         if X_dev.shape[1] != X.shape[1] or not len(X_dev) or y_dev.shape != (len(X_dev),):
@@ -184,13 +237,13 @@ class MLPViM:
         d = int(cfg['d'])
         if not 1 <= d < hidden[-1]:
             raise ValueError('ViM d must leave a nonempty principal and residual subspace')
-        for k in ('epochs','patience','batch_size'):
-            if int(cfg[k]) <= 0: raise ValueError(k+' must be positive')
+        for k in ('epochs', 'patience', 'batch_size'):
+            if int(cfg[k]) <= 0: raise ValueError(k + ' must be positive')
         self.config_ = cfg
         self.n_features_in_ = X.shape[1]
         random.seed(cfg['seed']); np.random.seed(cfg['seed']); torch.manual_seed(cfg['seed'])
         device = torch.device(cfg['device'])
-        self.model_ = _MLP(X.shape[1], hidden, len(self.classes_)).to(device)
+        self.model_ = _build_mlp(X.shape[1], hidden, len(self.classes_), float(cfg['dropout'])).to(device)
         optimizer = torch.optim.Adam(self.model_.parameters(), lr=cfg['lr'], weight_decay=cfg['weight_decay'])
         loss_fn = nn.CrossEntropyLoss()
         xt = torch.tensor(X, dtype=torch.float32)
@@ -201,7 +254,7 @@ class MLPViM:
         loader = torch.utils.data.DataLoader(torch.utils.data.TensorDataset(xt, yt),
                     batch_size=int(cfg['batch_size']), shuffle=True, generator=generator)
         # Dev-selection chi dung chon checkpoint; Test va Dev-calibration khong tham gia.
-        best_loss, stale, best_state = np.inf, 0, None
+        best_f1, best_loss, stale, best_state = -np.inf, np.inf, 0, None
         self.history_ = []
         for epoch in range(int(cfg['epochs'])):
             self.model_.train(); total_loss = 0.0
@@ -215,11 +268,13 @@ class MLPViM:
             with torch.no_grad():
                 lv = self.model_(xv); val_loss = float(loss_fn(lv, yv))
                 prediction = self.classes_[lv.argmax(dim=1).cpu().numpy()]
+            f1 = float(f1_score(y_dev, prediction, labels=self.classes_, average='macro', zero_division=0))
             self.history_.append(dict(epoch=epoch+1, train_loss=total_loss/len(X),
-                       dev_loss=val_loss, dev_macro_f1=float(f1_score(y_dev,prediction,
-                                      labels=self.classes_,average='macro',zero_division=0))))
-            if val_loss < best_loss - 1e-8:
-                best_loss, stale = val_loss, 0
+                                      dev_loss=val_loss, dev_macro_f1=f1))
+            # [SUA] cai thien = macro-F1 tang; hoa macro-F1 thi dev loss giam.
+            improved = f1 > best_f1 + 1e-12 or (abs(f1 - best_f1) <= 1e-12 and val_loss < best_loss - 1e-8)
+            if improved:
+                best_f1, best_loss, stale = f1, val_loss, 0
                 best_state = copy.deepcopy(self.model_.state_dict())
                 self.best_epoch_ = epoch+1
             else:
@@ -267,6 +322,8 @@ class MLPViM:
     def _features_logits(self, X):
         X = _matrix(X)
         if X.shape[1] != self.n_features_in_: raise ValueError('Feature dimension mismatch')
+        torch, _ = _torch()
+        self.model_.eval()  # dropout luon tat khi trich xuat bieu dien
         features, logits = [], []
         with torch.no_grad():
             for start in range(0, len(X), 1024):

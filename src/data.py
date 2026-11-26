@@ -70,8 +70,12 @@ def validate_metadata(rows, schema_id, require_development=True):
             if len({r['family'] for r in rs}) != 1:
                 raise ValueError(f'{label} {key}: conflicting family labels')
     for key, rs in originals.items():
-        if sum(r['packing_status'] == 'unpacked' for r in rs) != 1:
-            raise ValueError(f'original_id {key}: exactly one unpacked original is required')
+        if rs[0]['family_role'] == 'known':
+            if sum(r['packing_status'] == 'unpacked' for r in rs) != 1:
+                raise ValueError(f'original_id {key}: exactly one unpacked original is required for known family')
+        else:
+            if sum(r['packing_status'] == 'unpacked' for r in rs) > 1:
+                raise ValueError(f'original_id {key}: multiple unpacked originals in unseen family')
         if len({r['group_id'] for r in rs}) != 1:
             raise ValueError(f'original_id {key}: original and packed variants must share group_id')
     if require_development:

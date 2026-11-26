@@ -16,12 +16,16 @@ UNKNOWN = 5
 LABELS = KNOWN + ['Unknown']
 
 
+# [SUA] theo kich ban: k0 = 5 (thang khoang cach, doc lap voi k du doan);
+# k chon trong {1,3,5,7,11,15}; MLP 128-64, dropout 0,2, batch 32, toi da 200 epoch,
+# patience 15 theo macro-F1 Dev-selection; ViM D = 32 tren bieu dien m = 64.
+# Muc tu choi rho (1%, 5%, 10%) va cach A/B/C duoc dat trong pipeline.RHOS/MODES.
 DEFAULT_CONFIG = {
-    'seed': 42, 'threads': 2, 'target_frr': 0.05,
-    'k_candidates': [1, 3, 5, 7, 9],
+    'seed': 42, 'threads': 2, 'k0': 5,
+    'k_candidates': [1, 3, 5, 7, 11, 15],
     'mlp': {
-        'hidden': [256, 128], 'd': 64, 'epochs': 100, 'patience': 12,
-        'batch_size': 64, 'lr': 0.001, 'weight_decay': 0.0001,
+        'hidden': [128, 64], 'd': 32, 'dropout': 0.2, 'epochs': 200, 'patience': 15,
+        'batch_size': 32, 'lr': 0.001, 'weight_decay': 0.0001,
         'seed': 42, 'device': 'cpu',
     },
 }

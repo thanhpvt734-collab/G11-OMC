@@ -89,7 +89,7 @@ def calibration_sets(meta_ku, meta_kp):
 
 
 def compute_thresholds(su, sp, sets, rho):
-    """Ngưỡng cua mot phuong phap cho mot muc rho; su/sp la diem K-U/K-P Dev-calibration."""
+    """Ngưong cua mot phuong phap cho mot muc rho; su/sp la diem K-U/K-P Dev-calibration."""
     su, sp = np.asarray(su, float), np.asarray(sp, float)
     res = {'A': threshold(su, rho, sets['A']['ku_w'])}
     ok_pairs = len(sets['B']['kp_idx']) > 0

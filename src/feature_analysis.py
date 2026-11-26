@@ -1,3 +1,24 @@
+"""RQ2: scale a_g, cosine/Euclidean cap goc-packed, kha nang phan biet ho, trong so PAW.
+Chi dung Train/Dev-selection khi xay dung; khong nhan Test de chon trong so.
+
+[SUA] so voi ban cu (doi chieu kich ban muc 8, muc 4, muc 6, muc 7):
+  1. a_g dung k0 = 5 doc lap voi k du doan (ban cu dung chinh k da chon) va
+     lay trung vi cua TAT CA khoang cach k0-NN (ban cu chi lay khoang cach duong).
+     Chi khi a_g <= 1e-8 moi dung trung vi cac khoang cach duong K-U Dev-selection
+     -> K-U Train (quy tac du phong, co ghi nhan). Khong co khoang cach duong thi
+     nhom bi loai, khong dat scale gia.
+  2. Stability S_g la trung binh PHAN CAP: phien ban -> original_id -> ho -> ccac ho
+     (ban cu trung binh phang tren cac cap).
+  3. Them stability Euclidean S^E_g = 1/(1+D_g), D_g = trung binh phan cap cua
+     ||z_U - z_P|| / a_g (bien the V5); them bo trong so 'euclid' = S^E * F.
+  4. Tap nhom hop le chung: nhom phai co a_g hop le va it nhat mot cap cosine hop le
+     (chuan > 1e-8 o ca hai phia). Nhom bi loai dong nhat khoi moi bien the nhom.
+  5. Chon k trong {1,3,5,7,11,15} bang Group-wise KNN (w=1/G) tren K-U Dev-selection
+     SAU khi co a_g, roi moi tinh F_g bang k do (ban cu chon k bang Standard KNN).
+  6. Bo phieu hoa -> tong khoang cach nho hon -> ma nhan nho hon.
+  7. Them Retain_g, F_{g,U}, F_{g,P} (kich ban 5).
+"""
+
 import numpy as np
 from scipy.spatial.distance import cdist
 from sklearn.metrics import accuracy_score, classification_report, f1_score, confusion_matrix

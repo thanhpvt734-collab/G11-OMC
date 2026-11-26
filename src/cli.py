@@ -43,12 +43,13 @@ def main():
         if name in ('evaluate', 'predict'):
             p.add_argument('--model', required=True)
         if name in ('evaluate', 'run'):
-            p.add_argument('--bootstrap', type=int, default=200)
+            p.add_argument('--bootstrap', type=int, default=2000)
         if name == 'predict':
             p.add_argument('--method', default='A4_PAW_KNN', choices=[
                 'B1_Mahalanobis', 'B2_ViM', 'A0_StandardKNN', 'A1_GroupKNN',
-                'A2_Stability', 'A3_Discrimination', 'A4_PAW_KNN'])
-            p.add_argument('--mode', choices=['C0', 'C1'], default='C0')
+                'A2_Stability', 'A3_Discrimination', 'A4_PAW_KNN', 'A5_PAW_KNN_Euclid'])
+            p.add_argument('--mode', choices=['A', 'B', 'C', 'A_matched'], default='A')
+            p.add_argument('--rho', type=float, default=0.05, choices=[0.01, 0.05, 0.1])
     p = sub.add_parser('extract', help='Trich xuat dac trung PE tinh')
     choice = p.add_mutually_exclusive_group(required=True)
     choice.add_argument('--manifest')

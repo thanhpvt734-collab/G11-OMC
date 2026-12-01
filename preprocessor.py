@@ -5,7 +5,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 from sklearn.preprocessing import StandardScaler
-from .config import KNOWN, FEATURE_GROUP_SLICES, TOTAL_DIM, PREPROCESSOR_VERSION, CLEANING_POLICY
+from ..config import KNOWN, FEATURE_GROUP_SLICES, TOTAL_DIM, PREPROCESSOR_VERSION, CLEANING_POLICY
 
 EMBER_FEATURE_GROUPS = FEATURE_GROUP_SLICES
 TOTAL_FEATURES_EMBER = TOTAL_DIM

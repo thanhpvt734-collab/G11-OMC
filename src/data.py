@@ -202,7 +202,7 @@ def scan_dataset(args):
     group_id o buoc nay chi bang SHA256. Neu biet nhom gan trung thi nguoi
     nghien cuu can bo sung group_id truoc split. Hash trung nhan bi cach ly.
     """
-    from .ember_updated import _precheck, schema_id
+    from .features.ember import _precheck, schema_id
     out = fresh_directory(args.output)
     rows, errors, seen, conflicts = [], [], {}, set()
     for family in KNOWN + UNSEEN:

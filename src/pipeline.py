@@ -10,8 +10,8 @@ from scipy.special import expit
 from sklearn.metrics import f1_score
 from .config import KNOWN, DEFAULT_CONFIG
 from .data import load_dataset, load_schema
-from .preprocessor_updated import FeaturePreprocessor
-from .models import MahalanobisCosine, MLPViM, KNNDetector
+from .features.preprocessor import FeaturePreprocessor
+from .models import MahalanobisCosine, MahalanobisNearestFamily, MLPViM, KNNDetector
 from .feature_analysis import analyze_groups, hierarchical_weights, DEFAULT_K_CANDIDATES
 from .evaluation import evaluate_records, bootstrap_records
 from .utils import write_json, write_csv, digest, fresh_directory
@@ -158,11 +158,15 @@ def fit(args):
                          k_candidates=config.get('k_candidates', list(DEFAULT_K_CANDIDATES)))
     k = rq2['k']
     print('a_g tinh voi k0 =', k0, '; k du doan da chon =', k, flush=True)
-    models = {'B1_Mahalanobis': MahalanobisCosine().fit(Xt, y[tr])}
+    global_model = MahalanobisCosine().fit(Xt, y[tr])
+    models = {'B1_Mahalanobis': global_model, 'B3_MahalanobisMin': MahalanobisNearestFamily(global_model)}
     if torch is not None:
         print('Dang huan luyen MLP va fit ViM', flush=True)
         models['B2_ViM'] = MLPViM().fit(Xt, y[tr], Xku, y[ku], config['mlp'])
-    models['A0_StandardKNN'] = KNNDetector().fit(Xt, y[tr], k=k, groups=None, scales=None, weights=None)
+    active_columns = np.zeros(Xt.shape[1], dtype=bool)
+    for group, active in zip(groups, rq2['active_groups']):
+        active_columns[group['start']:group['stop']] = active
+    models['A0_StandardKNN'] = KNNDetector().fit(Xt, y[tr], k=k, active_columns=active_columns)
     variants = [('A1_GroupKNN', 'equal'), ('A2_Stability', 'stability'), ('A3_Discrimination', 'discrimination'),
                 ('A4_PAW_KNN', 'full'), ('A5_PAW_KNN_Euclid', 'euclid')]
     unbuilt = {}

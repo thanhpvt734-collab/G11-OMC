@@ -93,6 +93,26 @@ class MahalanobisCosine:
         return score, cosine_predict(X, self.centroids_, self.classes_)
 
 
+class MahalanobisNearestFamily:
+    """Minimum distance to the training family centroids, with shared precision."""
+    def __init__(self, fitted_global):
+        self.reference = fitted_global
+
+    def score_predict(self, X):
+        X = _matrix(X)
+        ref = self.reference
+        if X.shape[1] != ref.n_features_in_:
+            raise ValueError('Feature dimension mismatch')
+        precision = ref.covariance_.get_precision()
+        squared = np.empty((len(X), len(ref.classes_)))
+        for i, center in enumerate(ref.centroids_):
+            diff = X - center
+            squared[:, i] = np.einsum('ij,ij->i', diff @ precision, diff)
+        nearest = np.argmin(squared, axis=1)
+        score = np.sqrt(np.maximum(squared[np.arange(len(X)), nearest], 0))
+        return score, ref.classes_[nearest]
+
+
 class KNNDetector:
     """A0-A4: KNN dung cung tap tham chieu K-U Train va cung gia tri k.
 
@@ -102,7 +122,7 @@ class KNNDetector:
     gieng bo phieu nho hon, roi ma nhan nho hon (xem vote_labels).
     Nhom co trong so 0 (nhom bi loai) khong dong gop vao khoang cach.
     """
-    def fit(self, X, y, k=5, groups=None, scales=None, weights=None):
+    def fit(self, X, y, k=5, groups=None, scales=None, weights=None, active_columns=None):
         X = _matrix(X)
         y = _labels(y, len(X))
         if not isinstance(k, (int, np.integer)) or not 1 <= k <= len(X):
@@ -137,6 +157,11 @@ class KNNDetector:
         elif scales is not None or weights is not None:
             raise ValueError('Standard KNN does not take group scales/weights')
         # A0 dung factor=1; A1-A4 dung he so nhom da chot tren Dev-selection.
+        if active_columns is not None:
+            columns = np.asarray(active_columns, dtype=bool)
+            if columns.shape != self.factor_.shape or not columns.any():
+                raise ValueError('Invalid active column mask')
+            self.factor_[~columns] = 0
         self.reference_ = X * self.factor_
         return self
 

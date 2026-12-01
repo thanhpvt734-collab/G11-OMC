@@ -57,7 +57,7 @@ def demo_command(args):
     """Chay tung buoc o tien trinh rieng de kiem tra ca viec luu/nap mo hinh."""
     out = fresh_directory(args.output)
     data = generate_demo(out / 'data', args.seed)
-    command = [sys.executable, str(Path(__file__).resolve().parents[1] / 'main.py')]
+    command = [sys.executable, str(Path(__file__).resolve().parent / 'main.py')]
     subprocess.run(command + ['run', '--data', str(data), '--config', str(data / 'config.json'),
         '--output', str(out / 'experiment'), '--bootstrap', '30'], check=True)
     subprocess.run(command + ['predict', '--data', str(data),
@@ -68,9 +68,9 @@ def demo_command(args):
 
 def selftest():
     """Kiem tra nhanh cong thuc, schema, tien xu ly va cach ghep cap."""
-    from .preprocessor_updated import EmberFeaturePreprocessor
+    from .features.preprocessor import EmberFeaturePreprocessor
     from .models import KNNDetector
-    from .ember_updated import ModernEMBERExtractor
+    from .features.ember import ModernEMBERExtractor
     from .pipeline import threshold
     from .evaluation import evaluate_records
     assert sum(e-s for s, e in FEATURE_GROUP_SLICES.values()) == 2381

@@ -22,7 +22,7 @@ def main():
     """Doc lenh cua nguoi dung va goi dung phan xu ly."""
     # Che do noi bo cho tien trinh trich xuat; khong hien trong menu nguoi dung.
     if len(sys.argv) == 3 and sys.argv[1] == '_extract_worker':
-        from .ember_updated import extract_path
+        from .features.ember import extract_path
         vector, metadata = extract_path(sys.argv[2])
         print(json.dumps(dict(X=vector.tolist(), metadata=metadata)))
         return
@@ -46,7 +46,7 @@ def main():
             p.add_argument('--bootstrap', type=int, default=2000)
         if name == 'predict':
             p.add_argument('--method', default='A4_PAW_KNN', choices=[
-                'B1_Mahalanobis', 'B2_ViM', 'A0_StandardKNN', 'A1_GroupKNN',
+                'B1_Mahalanobis', 'B3_MahalanobisMin', 'B2_ViM', 'A0_StandardKNN', 'A1_GroupKNN',
                 'A2_Stability', 'A3_Discrimination', 'A4_PAW_KNN', 'A5_PAW_KNN_Euclid'])
             p.add_argument('--mode', choices=['A', 'B', 'C', 'A_matched'], default='A')
             p.add_argument('--rho', type=float, default=0.05, choices=[0.01, 0.05, 0.1])
@@ -80,7 +80,7 @@ def main():
         report = split_manifest(args.manifest, args.output, args.seed, args.quotas, args.unseen, args.allow_smaller)
         print(json.dumps(report, indent=2))
     elif args.command == 'extract':
-        from .ember_updated import extract_command
+        from .features.ember import extract_command
         extract_command(args)
     elif args.command == 'demo':
         from .demo import demo_command
